@@ -98,3 +98,17 @@ python3 -c 'import json; print(json.load(open("lean/Complexity/LICENSE.json"))["
 JSON Unicode escapes in that notice and the Lake manifest preserve their
 original decoded values. No blanket license for the paper or the other proof
 and script files is granted by the foundation's license.
+
+## Citation
+
+If you use this paper, Lean 4 formalization, or verification artifacts, please cite this repository (an arXiv citation will be added once the preprint is posted):
+
+```bibtex
+@misc{tao2026planar_b2_cpg,
+  title        = {{NP}-Completeness of Recognizing Planar {$B_2$}-{CPG} Graphs},
+  author       = {Tao, Siyuan and Yu, Chungong and Bu, Dongbo},
+  year         = {2026},
+  howpublished = {\url{https://github.com/tsyhahaha/planar-b2-cpg-np-completeness}},
+  note         = {GitHub repository (preprint manuscript, Lean 4 formalization, and verification scripts)}
+}
+```
