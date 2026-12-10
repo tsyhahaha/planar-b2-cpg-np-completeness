@@ -1,0 +1,810 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\lstdefinelanguage{Lean4}{
+  morekeywords={theorem,def,abbrev,structure,namespace,end,import,open,by,decide,match,with,fun,if,then,else,let,in,private,set_option},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[s]{/-}{-/},
+  morestring=[b]"
+}
+\lstset{
+  language=Lean4,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries\color{blue!55!black},
+  commentstyle=\itshape\color{gray!70!black},
+  frame=single,
+  rulecolor=\color{gray!40},
+  backgroundcolor=\color{gray!6},
+  breaklines=true,
+  columns=fullflexible,
+  xleftmargin=0.6em,
+  xrightmargin=0.6em,
+  extendedchars=false,
+  escapeinside={(*@}{@*)}
+}
+
+\newcommand{\NP}{\mathsf{NP}}
+\newcommand{\dist}{\operatorname{dist}_\infty}
+\newcommand{\bitlen}{\operatorname{bitlen}}
+
+\title{\textbf{NP-Completeness of Recognizing Planar $B_2$-CPG Graphs}}
+\author{%
+  Siyuan Tao\thanks{Institute of Computing Technology, Chinese Academy of Sciences, Beijing, China; University of Chinese Academy of Sciences, Beijing, China. Email: \texttt{taosiyuan24s@ict.ac.cn}.}
+  \and
+  Chungong Yu\thanks{Institute of Computing Technology, Chinese Academy of Sciences, Beijing, China.}
+  \and
+  Dongbo Bu\thanks{Corresponding author. Institute of Computing Technology, Chinese Academy of Sciences, Beijing, China. Email: \texttt{dbu@ict.ac.cn}.}
+}
+\date{December 10, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A $k$-bend path is a nontrivial, simple polyline on the integer grid consisting of at most $k+1$ axis-parallel segments. A graph $G$ is a \emph{$B_k$-CPG graph} (\emph{contact graph of $k$-bend paths on a grid}) if its vertices can be represented by $k$-bend grid paths with pairwise disjoint interiors and pairwise disjoint incident grid directions at every contact point, such that two vertices are adjacent if and only if their paths touch. Champseix, Galby, Munaro, and Ries (\emph{Discrete Applied Mathematics} 290, 2021) proved that recognizing planar $B_k$-CPG graphs is $\NP$-complete for every fixed $k \ge 3$ and left $k \in \{0, 1, 2\}$ open. Sun, Xu, and Yang (arXiv:2610.05838v1, 2026) resolved $k = 0$ ($\Delta \le 8$) and $k = 1$ ($\Delta \le 11$), leaving $k = 2$ as the sole remaining open case and reducing it to constructing a planar two-bend end-eating gadget.
+
+We resolve this final open case by proving that recognizing planar $B_2$-CPG graphs is $\NP$-complete, even when restricted to graphs of maximum degree at most $10$ (and the same degree bound carries over to all $k \ge 2$ and unbounded planar CPG graphs). Our core construction is a $52$-vertex planar end-eating gadget $F_{52}$ formed by joining the roots of four copies of a $13$-vertex stellated octahedron $H_{13}$ in an induced $4$-cycle. Via an edge-based endpoint-capacity accounting scheme that avoids a double-counting failure of point-based weights on degree-$3$ vertices, we prove that no root path of $F_{52}$ has a free endpoint in \emph{any} CPG representation, regardless of bend count, while an explicit $B_2$-CPG coordinate certificate realizes $F_{52}$ with an exposed interior point. We complete the reduction with a general integer-scaling attachment lemma, a self-contained planarity proof for the reduction core (exposing a four-occurrence obstruction), an explicit two-way bridge to Champseix et al.'s core forcing lemma, an $O(N \log N)$ reduction analysis under binary encodings, and a polynomial-time $\NP$ verifier. All gadget-side proofs, coordinate and planarity certificates, scaling-and-separation bounds, port-matching theorems, and a unified $316$-module full CNF reduction closure (covering full target-graph planarity, $\Delta \le 10$, two-way $B_2$-CPG equivalence, and bounded $[0,4N]^2$ certificate equivalence) are machine-checked in Lean~4.33.0 across $318$ unique modules with zero \texttt{sorry}s and strictly standard axioms.
+\end{abstract}
+
+\noindent\textbf{Keywords:} $B_2$-CPG graph; contact graphs of paths on a grid; planar graph; recognition; $\NP$-completeness; formal verification; Lean~4.
+
+%======================================================================
+\section{Introduction}\label{sec:intro}
+%======================================================================
+
+Geometric intersection and contact graphs of orthogonal grid paths arise in VLSI circuit layout, graph drawing, and combinatorial geometry. Golumbic, Lipshteyn, and Stern~\cite{golumbic2009edge} introduced \emph{edge-intersection graphs of paths on a grid} (EPG graphs), and Asinowski et al.~\cite{asinowski2012vertex} introduced \emph{vertex-intersection graphs of paths on a grid} (VPG graphs). Bounding each path to at most $k$ bends ($90^\circ$ turns) defines the classes $B_k$-EPG and $B_k$-VPG.
+
+The contact counterpart---\emph{contact graphs of paths on a grid} (CPG graphs), where path interiors are pairwise disjoint and edges correspond to touching at a grid point---was systematically studied by Deniz, Galby, Munaro, and Ries~\cite{deniz2018contact} and Champseix, Galby, Munaro, and Ries~\cite{champseix2021cpg}; earlier work on contact representations of segments and grid paths includes de Fraysseix, Ossona de Mendez, and Pach~\cite{fraysseix1991} and Aerts and Felsner~\cite{aerts2015vertex}, while related bend-hierarchy and recognition questions were investigated for VPG graphs~\cite{chaplick2012bend}, HV-rectilinear planarity~\cite{didimo2014complexity}, and contact $B_0$-VPG subclasses~\cite{bonomo2022some}. A graph is \emph{$B_k$-CPG} if it has a CPG representation in which every path has at most $k$ bends. In sharp contrast to VPG representations, where every planar graph is $B_1$-VPG~\cite{goncalves2018planar}, Champseix et al.~\cite[Theorem~1]{champseix2021cpg} proved that $B_k$-CPG $\subsetneq B_{k+1}$-CPG even within planar graphs for every $k \ge 0$. Hence recognition complexity does not transfer across bend bounds by inclusion.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Class & General Graphs & Planar Graphs & Planar $\Delta$ Bound & Source \\
+\midrule
+$B_0$-CPG & $\NP$-complete & $\NP$-complete & $\Delta \le 8$ & \cite{deniz2018contact,sun2026planar} \\
+$B_1$-CPG & $\NP$-complete & $\NP$-complete & $\Delta \le 11$ & \cite{champseix2021cpg,sun2026planar} \\
+\textbf{$B_2$-CPG} & $\NP$-complete & \textbf{$\NP$-complete} & \textbf{$\Delta \le 10$} & \cite{champseix2021cpg}, \textbf{This paper} \\
+$B_k$-CPG ($k \ge 3$) & $\NP$-complete & $\NP$-complete & $\Delta \le 10$ & \cite{champseix2021cpg}, \textbf{Cor.~\ref{cor:higher-k}} \\
+CPG (unbounded $k$) & $\NP$-complete & $\NP$-complete & $\Delta \le 10$ & \cite{champseix2021cpg}, \textbf{Cor.~\ref{cor:higher-k}} \\
+\bottomrule
+\end{tabular}
+\caption{Complexity landscape of recognizing $B_k$-CPG graphs.}
+\label{tab:landscape}
+\end{table}
+
+Champseix et al.~\cite{champseix2021cpg} proved that recognizing $B_k$-CPG graphs is $\NP$-complete for all $k \ge 1$ and remains $\NP$-complete for planar graphs when $k \ge 3$ (and for unbounded planar CPG), explicitly leaving planar $B_k$-CPG recognition open for $k \in \{0, 1, 2\}$~\cite[Section~7]{champseix2021cpg}. Recently, Sun, Xu, and Yang~\cite{sun2026planar} resolved $k = 0$ ($\Delta \le 8$) and $k = 1$ ($\Delta \le 11$), leaving $k = 2$ as the sole remaining open case and reducing it to constructing a planar two-bend end-eating gadget $F_2$~\cite[Section~5]{sun2026planar}. Table~\ref{tab:landscape} summarizes the resulting picture.
+
+\begin{theorem}[Main Theorem]\label{thm:main}
+Recognizing planar $B_2$-CPG graphs is $\NP$-complete, even when restricted to graphs of maximum degree at most $10$.
+\end{theorem}
+
+\paragraph{Overview of contributions.}
+\begin{enumerate}
+  \item \emph{A planar, bend-independent $B_2$-CPG end-eating gadget $F_{52}$ (Section~\ref{sec:gadget}):} Built from four copies of a $13$-vertex stellated octahedron $H_{13}$ joined by an induced $4$-cycle on their roots, $F_{52}$ has $52$ vertices, $136$ edges, and $\Delta(F_{52}) = 9$ (giving $\Delta = 10$ with the bridge edge). Its forcing proof uses edge-based capacity accounting (resolving a double-counting failure of~\cite[Section~2]{champseix2021cpg} on degree-$3$ vertices) without any bend bound, while an explicit $B_2$-CPG certificate realizes $F_{52}$ with an exposed interior point $p = (106,0)$.
+  \item \emph{General integer-scaling attachment lemma (Section~\ref{sec:attachment}):} We prove explicit integer separation bounds (Lemma~\ref{lem:separation}) and scaling preservation (Lemma~\ref{lem:scaling}) in both continuous and discrete lattice models, yielding the concrete scaling factor $M = 2\rho + 1 = 1269$ for arbitrary $B_2$-CPG representations and all four terminal orientations.
+  \item \emph{Self-contained core planarity proof (Section~\ref{sec:core-planarity}):} Both~\cite{champseix2021cpg} and~\cite{sun2026planar} state planarity of the reduction core without proof. We give a complete proof for every instance $\Phi$ (independently of satisfiability) via planar vertex substitution and cyclic port matching (Lemma~\ref{lem:port-matching}), exposing a four-occurrence obstruction $(+,+,-,-)$ showing that planarity genuinely relies on the three-occurrence bound.
+  \item \emph{Complete reduction interface, degree bound, and complexity analysis (Sections~\ref{sec:prelim}, \ref{sec:bridge}, and~\ref{sec:complexity}):} Reducing directly from Dahlhaus et al.'s~\cite{dahlhaus1994complexity} exact variant of Planar 3-SAT (clauses of size $2$ or $3$; $\{p_x, n_x\} = \{1, 2\}$) avoids normalization pitfalls. We prove both directions of the bridge to~\cite[Lemma~8]{champseix2021cpg} (including embedding compatibility with Tamassia--Tollis~\cite{tamassia1989planar} and bend-independence of the reverse direction for Corollary~\ref{cor:higher-k}), prove $\Delta(G(\Phi)) = 10$ universally, prove $O(N \log N)$ reduction time under binary encodings, and provide a complete polynomial-time $\NP$ verifier.
+  \item \emph{Machine-checked Lean~4.33.0 verification (Section~\ref{sec:lean} and Appendix~\ref{app:lean}):} All gadget-side proofs, coordinate and planarity certificates, bridge-splicing planarity, general scaling-and-separation window lemmas, universal port-matching theorems, and a unified $316$-module full CNF reduction theorem (\texttt{SourceFullTheorem}) are formally verified across $318$ unique Lean~4.33.0 modules with zero \texttt{sorry}s and strictly standard axioms.
+\end{enumerate}
+
+%======================================================================
+\section{Preliminaries}\label{sec:prelim}
+%======================================================================
+
+All graphs considered are finite, undirected, and simple. For a graph $G = (V, E)$, $d_G(v)$ denotes the degree of $v \in V$ and $\Delta(G) = \max_{v \in V} d_G(v)$.
+
+\subsection{CPG Representations, End-Eating Gadgets, and $\NP$ Membership}
+
+A \emph{$k$-bend path} on the integer grid $\mathbb{Z}^2$ is a non-self-intersecting (simple), nontrivial polygonal curve consisting of at most $k+1$ axis-parallel line segments with integer endpoints, where consecutive segments alternate between horizontal and vertical directions. For a path $P$, $\partial P$ denotes its two distinct endpoints and $\mathring{P} = P \setminus \partial P$ its interior; bend points belong to $\mathring{P}$.
+
+A \emph{CPG representation} $\mathcal{R}$ of $G = (V, E)$ assigns to each $u \in V$ a nontrivial simple grid path $P_u$ such that:
+\begin{enumerate}
+  \item the interiors $\mathring{P}_u$ and $\mathring{P}_v$ of distinct paths are pairwise disjoint;
+  \item at every grid point $z \in \mathbb{Z}^2$, distinct paths containing $z$ use pairwise disjoint subsets of the four incident grid directions $\{\mathrm{N},\mathrm{S},\mathrm{E},\mathrm{W}\}$ (an endpoint uses $1$ direction; an interior point uses $2$ directions, whether or not the path bends at $z$); and
+  \item $uv \in E$ if and only if $P_u \cap P_v \neq \emptyset$.
+\end{enumerate}
+A graph is \emph{$B_k$-CPG} if it admits a CPG representation by $k$-bend paths. An endpoint $q \in \partial P_u$ is \emph{free} in $\mathcal{R}$ if $q \notin P_v$ for all $v \neq u$. A point $p \in P_u$ is an \emph{exposed interior point} of $P_u$ in $\mathcal{R}$ if $p$ lies in the interior of a straight segment of $P_u$ (hence not an endpoint and not a bend), $p \notin P_v$ for all $v \neq u$, and some open ray starting at $p$ perpendicular to that segment avoids all paths of $\mathcal{R}$. Following~\cite{champseix2021cpg,sun2026planar}, a graph $J$ with a distinguished root $r_0 \in V(J)$ is a \emph{$B_k$-CPG end-eating gadget} if $P_{r_0}$ has no free endpoint in any $B_k$-CPG representation of $J$, while $J$ admits a $B_k$-CPG representation in which $P_{r_0}$ has an exposed interior point; we call $J$ \emph{bend-independent} if $P_{r_0}$ has no free endpoint in \emph{any} CPG representation of $J$.
+
+\paragraph{Decision problem ($\textsc{Planar } B_2\text{-CPG}(\Delta \le 10)$).}
+Given a finite simple graph $G$ encoded as a vertex list and a list of binary-indexed edges, decide whether $G$ is planar, $\Delta(G) \le 10$, and $G$ is $B_2$-CPG. Planarity and the degree bound are checked explicitly by the verifier, not assumed as a promise.
+
+\begin{proposition}[$\NP$ Membership at $k = 2$]\label{prop:np}
+The decision problem $\textsc{Planar } B_2\text{-CPG}(\Delta \le 10)$ belongs to $\NP$.
+\end{proposition}
+\begin{proof}
+Let $G = (V, E)$ have $N_v = |V|$ vertices. By coordinate rank compression~\cite[Lemma~2.1]{sun2026planar}, any $B_2$-CPG representation has at most $4N_v$ key points (two endpoints and at most two bends per path). Replacing every distinct $x$-coordinate by its rank in $\{1, \dots, 4N_v\}$ and likewise for $y$-coordinates applies strictly increasing bijections on each axis, preserving all coordinate equalities and strict inequalities. Consequently, horizontal/vertical segment orientation, non-degeneracy, bend alternation, path simplicity, pairwise intersection, endpoint-vs-interior incidence, non-overlap of collinear segments (namely, no two collinear intervals $[a_1, a_2]$ and $[b_1, b_2]$ satisfy $\max(a_1, b_1) < \min(a_2, b_2)$), and the exact incident grid directions at every contact point are all preserved.
+
+A certificate lists $2$ to $4$ points in $\{1, \dots, 4N_v\}^2$ per vertex, using $O(\log N_v)$ bits per coordinate and $O(N_v \log N_v)$ bits total (polynomial in the $\Omega(N_v)$-bit input). Working in the logarithmic-cost RAM model (where vertex indices and coordinates take $O(\log N_v)$ bits), a deterministic verifier checks:
+\begin{enumerate}
+  \item input well-formedness (valid simple graph on $\{1, \dots, N_v\}$, no self-loops or duplicate edges), in $O(|E|\log|E|\log N_v)$ bit operations;
+  \item $\Delta(G) \le 10$, in $O((N_v + |E|)\log N_v)$ bit operations;
+  \item planarity of $G$, in $O((N_v + |E|)\log N_v)$ bit operations via Hopcroft--Tarjan~\cite{hopcroft1974efficient};
+  \item per-path validity ($2$ to $4$ listed points, non-degenerate axis-parallel segments, alternating H/V directions, consecutive segments meeting only at their shared bend, non-consecutive segments disjoint), in $O(N_v \log N_v)$ bit operations;
+  \item interior and direction disjointness: for every unordered pair $\{u,v\}$ and every pair of segments $s \in P_u$, $t \in P_v$, compute $s \cap t$ in $O(\log N_v)$ bit operations, rejecting any non-degenerate collinear overlap ($\max(a_1, b_1) < \min(a_2, b_2)$ on the shared axis, which rules out shared unit grid edges and therefore shared incident directions) and requiring any single-point intersection $z$ to lie in $\partial P_u \cup \partial P_v$; and
+  \item exact contact graph: $P_u \cap P_v \neq \emptyset \iff uv \in E$ for all $\binom{N_v}{2}$ vertex pairs.
+\end{enumerate}
+Steps~5--6 test $O(N_v^2)$ segment pairs in $O(\log N_v)$ bit operations each, so the verifier runs in polynomial time.
+\end{proof}
+
+\subsection{The General Attachment Lemma}\label{sec:attachment}
+
+\begin{lemma}[Integer Separation Bounds]\label{lem:separation}
+Let $\mathcal{R}$ be any CPG representation of a graph $D$, and let $q \in \mathbb{Z}^2$.
+\begin{enumerate}
+  \item Every axis-parallel integer-endpoint segment $s$ with $q \notin s$ satisfies $\dist(q, s) \ge 1$.
+  \item If $q \in \partial P_t$, then the terminal segment of $P_t$ at $q$ is the unique segment of $P_t$ containing $q$; every other segment $s$ of $P_t$ satisfies $\dist(q, s) \ge 1$.
+  \item If $q \in \partial P_t$ is free in $\mathcal{R}$, then $\dist(q, P_u) \ge 1$ for every $u \neq t$.
+  \item If $q \in \partial P_t$ and $q' \in \partial P_{t'}$ ($t \neq t'$) are free endpoints in $\mathcal{R}$, then $\|q - q'\|_\infty \ge 1$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+(1) Let $s = [(x_1,y), (x_2,y)]$ be horizontal ($x_1 \le x_2$). If $q_y \neq y$, integrality gives $|y - q_y| \ge 1$. If $q_y = y$, then $q \notin s$ gives $q_x < x_1$ or $q_x > x_2$; by integrality $|x - q_x| \ge 1$ for all $x \in [x_1, x_2]$. The vertical case is symmetric.
+(2) Simplicity of $P_t$ and non-degeneracy of segments prevent any non-terminal segment of $P_t$ from containing $q$; apply~(1).
+(3) Freeness implies $q \notin P_u$; apply~(1) to each segment of $P_u$.
+(4) Since $q \notin P_{t'}$ and $q' \in P_{t'}$, $q \neq q' \in \mathbb{Z}^2$, so $\|q - q'\|_\infty \ge 1$.
+\end{proof}
+
+\begin{lemma}[Scaling Preserves CPG Representations]\label{lem:scaling}
+Let $\mathcal{R}$ be a $B_k$-CPG representation of $D$, let $M \ge 1$ be an integer, and let $\mathcal{R}'$ be obtained by applying $\sigma_M(x,y) = (Mx,My)$ to all endpoints and bend points of $\mathcal{R}$. Then $\mathcal{R}'$ is a valid $B_k$-CPG representation of $D$ preserving all free endpoints, every separation bound of Lemma~\ref{lem:separation} scales to at least $M$, and every segment in $\mathcal{R}'$ has length at least $M$.
+\end{lemma}
+\begin{proof}
+Viewing paths as curves in $\mathbb{R}^2$, $\sigma_M$ is an injective homothety preserving axis-parallelism, non-degeneracy, and segments: $\sigma_M([a,b]) = [\sigma_M(a), \sigma_M(b)]$, so $P'_u = \sigma_M(P_u)$ and $P'_u \cap P'_v = \sigma_M(P_u \cap P_v)$. Hence every point $z' \in P'_u \cap P'_v$ has the form $\sigma_M(z)$ with $z \in P_u \cap P_v$; newly traversed intermediate lattice points lie on a single path and create no new contacts, interior crossings, or direction collisions (a shared unit grid edge in $\mathcal{R}'$ would pull back to a non-degenerate subsegment in $P_u \cap P_v$). Freeness is preserved, and $\|\sigma_M(u) - \sigma_M(v)\|_\infty = M\|u-v\|_\infty$ multiplies every separation and segment length by $M$.
+\end{proof}
+
+\begin{remark}[Continuous vs.\ Lattice Model]\label{rem:lattice}
+In a discrete lattice model where a path is represented by its set of lattice points $\mathrm{trace}(P) \subseteq \mathbb{Z}^2$ (as in our Lean~4 formalization), $\sigma_M(\mathrm{trace}(P_u)) \subsetneq \mathrm{trace}(P'_u)$ because intermediate lattice points arise along scaled segments. Lemma~\ref{lem:scaling} still holds by \emph{order preservation}: all segment-intersection, overlap, and separation predicates on integer axis-parallel segments are Boolean combinations of coordinate comparisons ($<, \le, =$), which the strictly monotone map $t \mapsto Mt$ preserves identically, and every integer gap $\ge 1$ scales to $\ge M$ across all intermediate lattice points. This proof is formalized without \texttt{sorry} in \texttt{ScaledWindowGeneral.lean} (Section~\ref{sec:lean}).
+\end{remark}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.92,>=Stealth]
+  % Box B_t of radius rho
+  \draw[dashed,red!70!black,thick] (-1.8,-1.8) rectangle (1.8,1.8);
+  \node[red!70!black,font=\footnotesize,anchor=north west] at (-1.8,-1.88) {$B_t$ (radius $\rho$)};
+
+  % Scaled core path P_t
+  \draw[very thick,blue!75!black] (0,3.1) -- (0,0);
+  \draw[very thick,blue!75!black] (0,3.1) -- (2.9,3.1);
+  \node[blue!75!black,font=\footnotesize,right] at (0.12,2.55) {$P'_t$ (terminal seg.\ $\ge M$)};
+
+  % Empty upward open ray (slightly offset arrow beside P'_t for clarity)
+  \draw[dotted,green!50!black,very thick,->] (-0.18,0.12) -- (-0.18,1.68);
+  \node[green!45!black,font=\scriptsize,left,align=right] at (-0.25,0.95) {empty\\[-2pt]open ray};
+
+  % Rotated gadget root passing horizontally through q_t
+  \draw[very thick,orange!80!black] (-1.45,0) -- (1.45,0) -- (1.45,-0.55);
+  \node[orange!80!black,font=\footnotesize,above right] at (0.45,0.05) {$P_{r_0}$};
+  \fill[black] (0,0) circle (2.3pt);
+  \node[font=\footnotesize,below left] at (-0.05,-0.04) {$q_t$};
+
+  % Other gadget body stylized
+  \draw[fill=orange!15,draw=orange!70!black,rounded corners=3pt] (-1.45,-1.48) rectangle (1.45,-0.55);
+  \node[font=\scriptsize,orange!70!black,align=center] at (0,-1.02) {rest of copy $J_t$\\[-1pt]inside $B_t$};
+
+  % Another box B_{t'} separated by >= M > 2 rho
+  \draw[dashed,red!70!black,thick] (4.1,-1.8) rectangle (7.7,1.8);
+  \node[red!70!black,font=\footnotesize,anchor=north east] at (7.7,-1.88) {$B_{t'}$};
+  \draw[very thick,blue!75!black] (5.9,0) -- (8.3,0);
+  \node[blue!75!black,font=\footnotesize,above] at (7.1,0.08) {$P'_{t'}$};
+  \draw[very thick,orange!80!black] (5.9,-1.35) -- (5.9,1.35);
+  \fill[black] (5.9,0) circle (2.3pt);
+  \node[font=\footnotesize,below right] at (5.95,-0.05) {$q_{t'}$};
+  \draw[fill=orange!15,draw=orange!70!black,rounded corners=3pt] (4.4,-1.2) rectangle (5.45,1.2);
+  \node[font=\scriptsize,orange!70!black,rotate=90] at (4.92,0) {copy $J_{t'}$};
+
+  % Distance annotation
+  \draw[<->,thick] (0,-2.85) -- (5.9,-2.85) node[midway,fill=white,font=\footnotesize] {$\|q_t - q_{t'}\|_\infty \ge M = 2\rho + 1$};
+  \draw[gray!60,thin] (0,-1.85) -- (0,-2.98);
+  \draw[gray!60,thin] (5.9,-1.85) -- (5.9,-2.98);
+\end{tikzpicture}
+\caption{General integer-scaling attachment (Lemma~\ref{lem:attachment}). Scaling by $M = 2\rho + 1$ separates every non-terminal segment and other core path by $\ge M > \rho$, keeps distinct boxes $B_t, B_{t'}$ pairwise disjoint ($M > 2\rho$), and aligns the empty open ray of $J_t$ along the incoming terminal segment of $P'_t$.}
+\label{fig:attachment}
+\end{figure}
+
+\begin{lemma}[General Attachment Lemma]\label{lem:attachment}
+Fix $k \ge 0$, a graph $D$, and $S \subseteq V(D)$. Let $J$ be a $B_k$-CPG end-eating gadget with root $r_0 \in V(J)$ whose witnessing representation $\mathcal{R}_J$ has exposed interior point $p \in P_{r_0}$ and $L^\infty$ radius $\rho = \max_{z \in \mathcal{R}_J} \|z - p\|_\infty$. Let $G$ be obtained from $D$ by attaching a fresh copy $J_t$ of $J$ to each $t \in S$ via the single bridge edge $t r_0^{(t)}$. Then $G$ is $B_k$-CPG if and only if $D$ admits a $B_k$-CPG representation in which every $t \in S$ has a free endpoint. Moreover, if $J$ is bend-independent, then the $(\Rightarrow)$ implication holds for every CPG representation of $G$ without any bend bound.
+\end{lemma}
+\begin{proof}
+($\Rightarrow$) Given any $B_k$-CPG representation $\mathcal{R}$ of $G$ (or any CPG representation when $J$ is bend-independent) and any $t \in S$, the copy $J_t$ is an induced subgraph of $G$ communicating with $V(G)\setminus V(J_t)$ solely via $t r_0^{(t)}$. By hypothesis, both endpoints of $P_{r_0^{(t)}}$ lie on other paths $P_x$ ($x \in V(J_t)\setminus\{r_0^{(t)}\}$). Let $z \in P_t \cap P_{r_0^{(t)}}$. By interior disjointness, $z \in \partial P_t \cup \partial P_{r_0^{(t)}}$. If $z \in \partial P_{r_0^{(t)}}$, then $z \in P_x$ forces the non-edge $tx$, contradiction. Thus $z \in \partial P_t \cap \mathring{P}_{r_0^{(t)}}$. If $z \in P_u$ for some $u \in V(D)\setminus\{t\}$, then $z \in P_u \cap P_{r_0^{(t)}}$ forces the non-edge $u r_0^{(t)}$, contradiction. Deleting all copies $J_t$ leaves a valid representation of $D$ (with the same bend bound) where $z \in \partial P_t$ is free for every $t \in S$.
+
+($\Leftarrow$) Let $\mathcal{R}$ be a $B_k$-CPG representation of $D$ with chosen free endpoint $q_t \in \partial P_t$ for each $t \in S$. Scale $\mathcal{R}$ by $M = 2\rho + 1$ (Lemma~\ref{lem:scaling}) to obtain $\mathcal{R}'$, denoting scaled free endpoints again by $q_t$. Suppose without loss of generality that the empty open ray from $p$ in $\mathcal{R}_J$ points upward ($\mathrm{N} = (0,1)$), so $P_{r_0}$ passes horizontally through $p$. For each $t \in S$, let $d_t \in \{\mathrm{N},\mathrm{S},\mathrm{E},\mathrm{W}\}$ be the direction leaving $q_t$ along the terminal segment of $P'_t$, choose $j_t \in \{0,1,2,3\}$ so $R^{j_t}(\mathrm{N}) = d_t$ (with $R(x,y)=(-y,x)$), and place $J_t$ via $z \mapsto q_t + R^{j_t}(z - p)$ (Figure~\ref{fig:attachment}).
+
+Since $R$ preserves $\mathbb{Z}^2$, bend counts, and $\|\cdot\|_\infty$, copy $J_t$ lies inside $B_t = \{z : \|z - q_t\|_\infty \le \rho\}$. By Lemmas~\ref{lem:separation} and~\ref{lem:scaling}, $\rho < M$ keeps every $P'_u$ ($u \neq t$) and every non-terminal segment of $P'_t$ disjoint from $B_t$, while $2\rho < M$ keeps all boxes $B_t$ pairwise disjoint. Since every segment in $\mathcal{R}'$ has length at least $M > \rho$ (Lemma~\ref{lem:scaling}), inside $B_t$ the path $P'_t$ coincides with $\{q_t + \lambda d_t : 0 \le \lambda \le \rho\}$; for $\lambda > 0$ this lies on the rotated empty ray, avoiding $J_t$, and at $\lambda = 0$ the point $q_t$ lies solely in $\mathring{P}_{r_0^{(t)}}$, which uses the two directions perpendicular to $d_t$, disjoint from $d_t$. Hence the unique new edge is $t r_0^{(t)}$, and all paths remain $k$-bend.
+\end{proof}
+
+%======================================================================
+\section{The Planar End-Eating Gadget $F_{52}$}\label{sec:gadget}
+%======================================================================
+
+Existing end-eaters each miss one property needed at $k=2$: $\mathcal{E}_2$~\cite{champseix2021cpg} is $6$-regular and non-planar ($|E|=54 > 3|V|-6=48$); $\mathcal{E}_3$~\cite{champseix2021cpg} is planar and bend-independent but requires $3$ bends; $F$~\cite{sun2026planar} is planar and $B_1$-CPG but its forcing proof relies on $1$-bend coordinate monotonicity.
+
+\subsection{Construction of $H_{13}$ and $F_{52}$}
+
+To force root endpoints without any bend restriction while keeping the gadget planar and $B_2$-CPG, we combine two ideas. First, in any CPG representation every vertex contributes at most $3$ to the edge-count budget, while every vertex of degree at most $3$ contributes at most $5/2$ (Lemma~\ref{lem:capacity}); thus a planar near-triangulation with $|E| = 3|V|-6$ and many degree-$3$ vertices forces its root to sacrifice at least one endpoint purely by counting. Second, mirroring the four-copy cycle amplification of~\cite{sun2026planar}, joining the roots of four such copies in an induced $4$-cycle forces every remaining root endpoint by the pigeonhole principle, while keeping the root on the outer face and allowing a $2$-bend pinwheel realization.
+
+Concretely, let $K_{2,2,2}$ be the octahedron on $\{0,1,2,3,4,5\}$ with antipodal pairs $\{0,4\}$, $\{1,5\}$, $\{2,3\}$ ($12$ edges, $8$ triangular faces). Leave face $012$ empty, and into each of the remaining $7$ faces insert a degree-$3$ vertex adjacent to that face's three vertices:
+\begin{gather*}
+6 \to \{0,1,3\},\quad 7 \to \{0,2,5\},\quad 8 \to \{0,3,5\},\quad 9 \to \{1,2,4\},\\
+10 \to \{1,3,4\},\quad 11 \to \{2,4,5\},\quad 12 \to \{3,4,5\}.
+\end{gather*}
+Call this $13$-vertex, $33$-edge graph $H_{13}$, with root $0$. Vertices $6,\dots,12$ have degree $3$; $0,1,2$ have degree $7$; $3,4,5$ have degree $8$; hence $\Delta(H_{13}) = 8$.
+
+Let $F_{52}$ consist of four vertex-disjoint copies $H_{13}^0, H_{13}^1, H_{13}^2, H_{13}^3$ with roots $r_0, r_1, r_2, r_3$, joined solely by the induced $4$-cycle $r_0 r_1 r_2 r_3 r_0$ (Figure~\ref{fig:f52}). Then $|V(F_{52})| = 52$, $|E(F_{52})| = 136$, every root has degree $9$, $\Delta(F_{52}) = 9$, and $r_0$ is the attachment root.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.44,every node/.style={circle,draw,fill=white,inner sep=1.1pt,minimum size=11pt,font=\tiny}]
+  \node[fill=blue!18] (v0) at (0,6) {0};
+  \node (v1) at (-6,-4) {1};
+  \node (v2) at (6,-4) {2};
+  \node (v3) at (-1.6,0.8) {3};
+  \node (v5) at (1.6,0.8) {5};
+  \node (v4) at (0,-2.0) {4};
+  \node[fill=orange!25] (v6) at (-3.1,0.4) {6};
+  \node[fill=orange!25] (v7) at (3.1,0.4) {7};
+  \node[fill=orange!25] (v8) at (0,2.5) {8};
+  \node[fill=orange!25] (v9) at (0,-3.2) {9};
+  \node[fill=orange!25] (v10) at (-2.4,-1.8) {10};
+  \node[fill=orange!25] (v11) at (2.4,-1.8) {11};
+  \node[fill=orange!25] (v12) at (0,-0.1) {12};
+  \draw[thick] (v0)--(v1)--(v2)--(v0);
+  \draw (v0)--(v3)--(v5)--(v0) (v1)--(v3)--(v4)--(v1) (v2)--(v5)--(v4)--(v2);
+  \foreach \u/\a/\b/\c in {v6/v0/v1/v3, v7/v0/v2/v5, v8/v0/v3/v5, v9/v1/v2/v4, v10/v1/v3/v4, v11/v2/v4/v5, v12/v3/v4/v5} {
+    \draw[orange!75!black] (\u)--(\a) (\u)--(\b) (\u)--(\c);
+  }
+\end{tikzpicture}
+\caption{Exact rational straight-line drawing of $H_{13}$ (outer face $012$ empty; orange vertices have degree $3$).}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.68]
+  \draw[fill=gray!10,draw=gray!70,thick] (-2.3,1.2) ellipse (1.05 and 0.62);
+  \draw[fill=gray!10,draw=gray!70,thick] (2.3,1.2) ellipse (1.05 and 0.62);
+  \draw[fill=gray!10,draw=gray!70,thick] (2.3,-1.2) ellipse (1.05 and 0.62);
+  \draw[fill=gray!10,draw=gray!70,thick] (-2.3,-1.2) ellipse (1.05 and 0.62);
+  \node[font=\footnotesize] at (-2.45,1.2) {$H_{13}^0$};
+  \node[font=\footnotesize] at (2.45,1.2) {$H_{13}^1$};
+  \node[font=\footnotesize] at (2.45,-1.2) {$H_{13}^2$};
+  \node[font=\footnotesize] at (-2.45,-1.2) {$H_{13}^3$};
+  \draw[very thick,blue!70!black] (-1.25,1.2) -- (1.25,1.2) -- (1.25,-1.2) -- (-1.25,-1.2) -- cycle;
+  \foreach \x/\y/\l/\pos in {-1.25/1.2/r_0/below right, 1.25/1.2/r_1/below left, 1.25/-1.2/r_2/above left, -1.25/-1.2/r_3/above right} {
+    \fill[blue!70!black] (\x,\y) circle (3pt);
+    \node[font=\footnotesize,\pos] at (\x,\y) {$\l$};
+  }
+  \draw[very thick,red!75!black,dashed] (-1.25,1.2) -- (-1.25,2.45) node[above,font=\scriptsize] {bridge to $t \in S(\Phi)$};
+  \node[font=\scriptsize,gray!50!black] at (0,0) {induced $C_4$};
+\end{tikzpicture}
+\caption{Assembly of $F_{52}$: four copies of $H_{13}$ joined by an induced $4$-cycle on roots $r_0,r_1,r_2,r_3$.}
+\end{subfigure}
+\caption{The planar, bend-independent end-eating gadget $F_{52}$.}
+\label{fig:f52}
+\end{figure}
+
+\subsection{Bend-Independent Endpoint Forcing}
+
+\paragraph{Edge-based accounting convention.}
+Given any CPG representation $\mathcal{R}$ of $G = (V, E)$, select for each edge $e = uv \in E$ a single contact point $c(e) \in P_u \cap P_v$. By interior disjointness, $c(e) \in \partial P_u \cup \partial P_v$. If $c(e) \in \partial P_u \cap \mathring{P}_v$, charge weight $1$ to the endpoint $c(e)$ of $P_u$ (and $0$ to $P_v$); if $c(e) \in \partial P_u \cap \partial P_v$, charge $1/2$ to $c(e)$ on both $P_u$ and $P_v$. Letting $w_u$ be the sum of weights at the two distinct endpoints of $P_u$, we have $\sum_{u \in V} w_u = |E|$ identically.
+
+\begin{lemma}[Endpoint Capacity]\label{lem:capacity}
+In any CPG representation (with no bend bound) under edge-based accounting:
+\begin{enumerate}
+  \item each endpoint of any path receives total weight at most $3/2$, so $w_u \le 3$ for all $u \in V$; and
+  \item every vertex $u \in V$ with $d_G(u) \le 3$ satisfies $w_u \le 5/2$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+(1) At an endpoint $q \in \partial P_u$, $P_u$ uses $1$ of the $4$ incident grid directions, leaving $3$ directions. Distinct paths containing $q$ use disjoint direction sets: an ending path uses $1$ direction and charges at most $1/2$; a passing path uses $2$ directions and charges at most $1$. Thus each remaining direction carries at most $1/2$, bounding the endpoint weight by $3/2$ and $w_u$ by $3$.
+
+(2) If $d_G(u) \le 3$ and $w_u > 5/2$, half-integrality and~(1) force \emph{both} endpoints $q_1, q_2$ of $P_u$ to receive weight $3/2$. Since each edge charged at $q_i$ contributes at most $1$, at least $2$ edges must be charged at $q_1$ and at least $2$ at $q_2$. Because $q_1 \neq q_2$ and each edge has a unique chosen contact point $c(e)$, these edge sets are disjoint, giving $d_G(u) \ge 4$, a contradiction.
+\end{proof}
+
+\begin{remark}[Failure of point-based weights~\cite{champseix2021cpg} on degree-$3$ vertices]\label{rem:doublecount}
+Champseix et al.~\cite[Section~2]{champseix2021cpg} define point-based weights $w_u^i = |\{P : q_u^i \in \mathring{P}\}| + \frac{1}{2}|\{P \neq P_u : q_u^i \in \partial P\}|$ (giving $|E| \le \sum_u w_u$). Lemma~\ref{lem:capacity}(2) \emph{fails} under that definition: in the $4$-vertex $B_2$-CPG representation of Figure~\ref{fig:doublecount}, $u$ has degree $3$, yet $P_{v_1}$ passes through both endpoints $(1,0)$ and $(1,2)$ of $P_u$, yielding $w_u = 3/2 + 3/2 = 3 > 5/2$. Edge-based accounting prevents double-counting of $uv_1$ and is strictly necessary.
+\end{remark}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  \draw[step=1,gray!25,very thin] (-0.4,-1.3) grid (2.8,3.3);
+  % Paths drawn with filled endpoint dots (standard CPG style)
+  \draw[very thick,orange!85!black] (0,0) -- (2,0) -- (2,2) -- (0,2);
+  \fill[orange!85!black] (0,0) circle (2.2pt) (0,2) circle (2.2pt);
+  \node[orange!80!black,font=\footnotesize,right] at (2.08,1) {$P_{v_1}$};
+
+  \draw[very thick,blue!75!black] (1,0) -- (1,2);
+  \node[blue!75!black,font=\footnotesize,left] at (0.92,1) {$P_u$};
+
+  \draw[very thick,green!55!black] (1,-1) -- (1,0);
+  \fill[green!55!black] (1,-1) circle (2.2pt);
+  \node[green!45!black,font=\footnotesize,right] at (1.08,-0.55) {$P_{v_2}$};
+
+  \draw[very thick,red!70!black] (1,3) -- (1,2);
+  \fill[red!70!black] (1,3) circle (2.2pt);
+  \node[red!70!black,font=\footnotesize,right] at (1.08,2.55) {$P_{v_3}$};
+
+  % Contact points with non-overlapping labels
+  \fill[black] (1,0) circle (2.4pt);
+  \node[font=\scriptsize,fill=white,inner sep=1pt] at (0.45,-0.32) {$(1,0)$};
+  \fill[black] (1,2) circle (2.4pt);
+  \node[font=\scriptsize,fill=white,inner sep=1pt] at (0.45,2.32) {$(1,2)$};
+\end{tikzpicture}
+\caption{Counterexample to Lemma~\ref{lem:capacity}(2) under the point-based weight definition of~\cite[Section~2]{champseix2021cpg}: $d(u) = 3$, yet $P_{v_1}$ touches both endpoints of $P_u$, giving point-based weight $w_u = \frac{3}{2} + \frac{3}{2} = 3$.}
+\label{fig:doublecount}
+\end{figure}
+
+\begin{lemma}[$H_{13}$ Root Forcing]\label{lem:h13}
+In every CPG representation of $H_{13}$ (with no bend bound), the root path $P_0$ has at most one free endpoint.
+\end{lemma}
+\begin{proof}
+Let $f \in \{0,1,2\}$ be the number of free endpoints of $P_0$. Each free endpoint receives weight $0$, so $w_0 \le 3 - \frac{3f}{2}$. The $7$ degree-$3$ vertices $6,\dots,12$ (none equal to root $0$, which has degree $7$) each satisfy $w_v \le 5/2$ by Lemma~\ref{lem:capacity}(2), and vertices $1,\dots,5$ satisfy $w_v \le 3$. Hence
+\[
+33 = |E(H_{13})| = \sum_{v=0}^{12} w_v \le 3 \cdot 13 - \frac{7}{2} - \frac{3f}{2} = \frac{71}{2} - \frac{3f}{2},
+\]
+so $3f \le 5$. Since $f \in \mathbb{Z}$, $f \le 1$.
+\end{proof}
+
+\begin{lemma}[$F_{52}$ Root Forcing]\label{lem:f52-forcing}
+In every CPG representation of $F_{52}$ (with no bend bound), none of the four root paths $P_{r_0}, P_{r_1}, P_{r_2}, P_{r_3}$ has a free endpoint.
+\end{lemma}
+\begin{proof}
+Restricting any CPG representation $\mathcal{R}$ of $F_{52}$ to each induced copy $H_{13}^i$ and applying Lemma~\ref{lem:h13} shows that $P_{r_i}$ has at least one endpoint $e_i$ lying on some non-root path $P_x$ ($x \in V(H_{13}^i)\setminus\{r_i\}$). No other root path $P_{r_j}$ ($j \neq i$) can contain $e_i$ without creating the non-edge $r_j x$. Thus each $P_{r_i}$ has at most one remaining endpoint $e'_i$ available for $4$-cycle contacts. Each of the four edges $r_i r_{i+1}$ (mod $4$) requires a contact point $c_i \in \{e'_0, e'_1, e'_2, e'_3\}$. Any two distinct edges of $C_4$ contain a non-adjacent opposite pair ($\{r_0,r_2\}$ or $\{r_1,r_3\}$), so $c_0,c_1,c_2,c_3$ must be pairwise distinct (as $C_4$ is induced). By the pigeonhole principle, $\{c_0,c_1,c_2,c_3\} = \{e'_0,e'_1,e'_2,e'_3\}$, occupying every $e'_i$. Since each $e_i$ is already occupied inside $H_{13}^i$, no root path has a free endpoint.
+\end{proof}
+
+\subsection{Two-Bend Realization and Planarity of $F_{52}$}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[b]{0.52\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.64]
+  % Compressed 9x11 grid
+  \draw[step=1,gray!20,very thin] (-0.3,-0.3) grid (8.4,10.4);
+  % Non-root octahedron paths (1..5)
+  \draw[thick,teal!75!black] (7,4)--(7,9)--(3,9)--(3,7);
+  \fill[teal!75!black] (7,4) circle (2pt) (3,7) circle (2pt);
+  \node[teal!75!black,font=\tiny,above] at (5.3,9.02) {$P_1$};
+
+  \draw[thick,violet!80!black] (3,7)--(5,7)--(5,4)--(6,4);
+  \fill[violet!80!black] (3,7) circle (2pt) (6,4) circle (2pt);
+  \node[violet!80!black,font=\tiny,right] at (5.03,5.8) {$P_2$};
+
+  \draw[thick,brown!80!black] (7,4)--(7,0)--(2,0)--(2,7);
+  \fill[brown!80!black] (7,4) circle (2pt) (2,7) circle (2pt);
+  \node[brown!80!black,font=\tiny,below] at (4.5,-0.02) {$P_3$};
+
+  \draw[thick,purple!80!black] (7,4)--(6,4)--(6,2)--(4,2);
+  \fill[purple!80!black] (7,4) circle (2pt) (4,2) circle (2pt);
+  \node[purple!80!black,font=\tiny,below] at (5.3,1.98) {$P_4$};
+
+  \draw[thick,cyan!70!black] (5,4)--(4,4)--(4,2)--(2,2);
+  \fill[cyan!70!black] (5,4) circle (2pt) (2,2) circle (2pt);
+  \node[cyan!70!black,font=\tiny,left] at (3.95,3.1) {$P_5$};
+
+  % Degree-3 stellation paths (6..12) in warm tones
+  \draw[thick,orange!85!black] (4,9)--(4,10)--(2,10)--(2,7);
+  \fill[orange!85!black] (4,9) circle (1.8pt) (2,7) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,above] at (3.0,10.02) {$P_6$};
+
+  \draw[thick,orange!85!black] (5,5)--(4,5)--(4,4);
+  \fill[orange!85!black] (5,5) circle (1.8pt) (4,4) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,above] at (4.45,5.02) {$P_7$};
+
+  \draw[thick,orange!85!black] (1,7)--(1,2)--(2,2);
+  \fill[orange!85!black] (1,7) circle (1.8pt) (2,2) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,left] at (0.95,4.5) {$P_8$};
+
+  \draw[thick,orange!85!black] (3,8)--(6,8)--(6,4);
+  \fill[orange!85!black] (3,8) circle (1.8pt) (6,4) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,above] at (4.8,8.02) {$P_9$};
+
+  \draw[thick,orange!85!black] (8,6)--(8,4)--(7,4);
+  \fill[orange!85!black] (8,6) circle (1.8pt) (7,4) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,right] at (8.02,5.1) {$P_{10}$};
+
+  \draw[thick,orange!85!black] (6,3)--(5,3)--(5,4);
+  \fill[orange!85!black] (6,3) circle (1.8pt) (5,4) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,below] at (5.5,2.98) {$P_{11}$};
+
+  \draw[thick,orange!85!black] (7,1)--(4,1)--(4,2);
+  \fill[orange!85!black] (7,1) circle (1.8pt) (4,2) circle (1.8pt);
+  \node[orange!80!black,font=\tiny,below] at (5.5,0.98) {$P_{12}$};
+
+  % Root path P_0 highlighted in bold blue
+  \draw[ultra thick,blue!80!black] (0,7)--(3,7)--(3,4)--(4,4);
+  \fill[blue!80!black] (0,7) circle (2.5pt) (4,4) circle (2.5pt);
+  \node[blue!80!black,font=\scriptsize,above] at (1.2,7.08) {$P_0$ (root)};
+\end{tikzpicture}
+\caption{Rank-compressed $9 \times 11$ $B_2$-CPG representation of $H_{13}$ (Table~\ref{tab:h13-coords}); the left endpoint of $P_0$ is free for $C_4$ extension.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.66,>=Stealth]
+  % Schematic pinwheel of the 4 copies (scaled coords / 160)
+  % Four root paths forming the pinwheel C4 (drawn before opaque copy boxes so labels stay clean)
+  \draw[ultra thick,blue!80!black] (-1.32,0) -- (1.68,0) -- (1.68,-0.32);
+  \node[blue!80!black,font=\scriptsize,above] at (-0.66,0.06) {$P_{r_0}$};
+
+  \draw[ultra thick,teal!75!black] (-1.32,-1.32) -- (-1.32,1.68) -- (-1.00,1.68);
+  \node[teal!75!black,font=\scriptsize,left] at (-1.36,0.75) {$P_{r_1}$};
+
+  \draw[ultra thick,violet!80!black] (0,-1.32) -- (-2.6, -1.32) -- (-2.6,-1.00);
+  \node[violet!80!black,font=\scriptsize,below] at (-1.85,-1.36) {$P_{r_2}$};
+
+  \draw[ultra thick,brown!80!black] (0,0) -- (0,-2.6) -- (-0.32,-2.6);
+  \node[brown!80!black,font=\scriptsize,right] at (0.04,-1.85) {$P_{r_3}$};
+
+  % Copy bodies (opaque fill placed over stub endpoints)
+  \draw[fill=blue!10,draw=blue!55!black,rounded corners=2pt] (1.62,-0.88) rectangle (2.68,-0.14);
+  \node[font=\scriptsize,blue!65!black] at (2.15,-0.51) {$H_{13}^0$};
+
+  \draw[fill=teal!10,draw=teal!65!black,rounded corners=2pt] (-1.18,1.62) rectangle (-0.32,2.62);
+  \node[font=\scriptsize,teal!65!black] at (-0.75,2.12) {$H_{13}^1$};
+
+  \draw[fill=violet!10,draw=violet!65!black,rounded corners=2pt] (-3.55,-1.18) rectangle (-2.48,-0.44);
+  \node[font=\scriptsize,violet!65!black] at (-3.01,-0.81) {$H_{13}^2$};
+
+  \draw[fill=brown!10,draw=brown!65!black,rounded corners=2pt] (-0.98,-3.48) rectangle (-0.12,-2.48);
+  \node[font=\scriptsize,brown!65!black] at (-0.55,-2.98) {$H_{13}^3$};
+
+  % C4 contact dots
+  \fill[black] (-1.32,0) circle (2.2pt) (0,0) circle (2.2pt) (-1.32,-1.32) circle (2.2pt) (0,-1.32) circle (2.2pt);
+
+  % Exposed interior point p = (106,0) and empty upward ray
+  \fill[red!75!black] (0.68,0) circle (2.6pt);
+  \node[red!75!black,font=\scriptsize,above right] at (0.72,0.06) {$p=(106,0)$};
+  \draw[dotted,green!50!black,very thick,->] (0.68,0.12) -- (0.68,2.35);
+  \node[green!45!black,font=\scriptsize,right] at (0.74,1.55) {empty ray};
+\end{tikzpicture}
+\caption{Pinwheel $B_2$-CPG assembly of $F_{52}$ (Table~\ref{tab:f52-copies}) showing the induced $C_4$ on roots and the exposed point $p=(106,0)$.}
+\end{subfigure}
+\caption{Geometric $B_2$-CPG realization of $H_{13}$ and $F_{52}$ (Lemma~\ref{lem:cert}).}
+\label{fig:b2-cert}
+\end{figure}
+
+\begin{lemma}[Two-Bend Certificate and Exposed Interior Point]\label{lem:cert}
+$F_{52}$ admits a $B_2$-CPG representation in which $P_{r_0}$ has the exposed interior point $p = (106,0)$ (with empty upward open ray) and Chebyshev radius $\rho = 634$ about $p$.
+\end{lemma}
+\begin{proof}
+Appendix~\ref{app:coords} specifies $13$ grid paths realizing $H_{13}$ (Figure~\ref{fig:b2-cert}(a)) and the rigid grid transforms $z \mapsto R^r(x, y - 48) + t_r$ with collinear root extensions $q_r$ producing all $52$ paths of $F_{52}$ (Figure~\ref{fig:b2-cert}(b)), with $P_{r_0} = (-212,0)\to(268,0)\to(268,-44)\to(269,-44)$. Both our Lean~4.33.0 kernel proofs (Section~\ref{sec:lean}, \texttt{CoordinateCertificate}, \texttt{DrawingSoundness}, \texttt{ExposedGeometry}, and \texttt{ScaledWindowGeneral}) and independent exact arithmetic verification confirm: all $52$ paths are nontrivial, simple, axis-parallel, and $2$-bend ($24$ one-bend, $28$ two-bend; minimum length $2$ grid edges); interiors and incident grid directions are pairwise disjoint ($0$ collisions); contacts match $F_{52}$ on all $\binom{52}{2}=1326$ pairs; $p = (106,0)$ is an exposed interior point of $P_{r_0}$ with empty upward open ray; and $\rho = \max_z \|z - (106,0)\|_\infty = 634$, giving $M = 2\rho + 1 = 1269$.
+\end{proof}
+
+\begin{lemma}[Planarity and Outer-Face Root Embedding]\label{lem:f52-planar}
+$F_{52}$ is planar and admits a planar embedding in which all four roots $r_0, r_1, r_2, r_3$ lie on the outer face. Moreover, $\Delta(F_{52}) = 9$, and adding a single bridge edge at $r_0$ brings its degree to $10$.
+\end{lemma}
+\begin{proof}
+Stellating $7$ of the $8$ triangular faces of the octahedron $K_{2,2,2}$ preserves planarity and leaves face $012$ empty with root $0$ on its boundary (independently certified by the exact rational drawing in Figure~\ref{fig:f52}(a) with $0$ crossings across $360$ non-adjacent edge pairs and $363$ non-incident vertex-edge tests, $V-E+F = 13-33+22=2$). Inserting the two $4$-cycle darts into the corner of face $012$ at each $r_i$ produces a connected, symmetric rotation system for $F_{52}$ with $V=52$, $E=136$, $F=86$, so $V-E+F=2$ (genus~$0$), and the $4$-cycle $(r_0,r_1,r_2,r_3)$ bounds a face carrying all four roots. Taking that face as the outer face places $r_0$ on the outer face (also verified in Lean via \texttt{GadgetPlanarityCertificate.lean}).
+\end{proof}
+
+%======================================================================
+\section{$\NP$-Completeness of Planar $B_2$-CPG Recognition}\label{sec:reduction}
+%======================================================================
+
+\paragraph{Source problem.}
+We reduce from the restricted planar satisfiability problem shown $\NP$-complete by Dahlhaus, Johnson, Papadimitriou, Seymour, and Yannakakis~\cite{dahlhaus1994complexity} (termed \textsc{Planar Exactly 3-Bounded 3-SAT} in~\cite{champseix2021cpg}): an instance $\Phi = (\mathcal{V}, \mathcal{C})$ has $n = |\mathcal{V}|$ variables and $m = |\mathcal{C}|$ clauses such that:
+\begin{enumerate}
+  \item every clause $c \in \mathcal{C}$ has size $2$ or $3$ on distinct variables;
+  \item every variable $x \in \mathcal{V}$ appears in exactly $3$ clauses, once with one polarity and twice with the opposite polarity ($\{p_x, n_x\} = \{1, 2\}$); and
+  \item the bipartite incidence graph $I(\Phi) = (\mathcal{V} \cup \mathcal{C}, E_I)$, with $xc \in E_I$ iff $x \in c$ or $\neg x \in c$, is planar.
+\end{enumerate}
+Starting from Dahlhaus et al.'s exact problem removes any need for pure-literal normalization: clause widths are automatically $2$ or $3$, $L = 3n$ holds identically, and width-$0/1$ clauses or empty formulas cannot occur.
+
+\paragraph{Construction of $D(\Phi)$ and $G(\Phi)$.}
+Fix any planar embedding $\mathcal{H}$ of $I(\Phi)$ (found in linear time by Hopcroft--Tarjan~\cite{hopcroft1974efficient}). Following~\cite[Section~4.2, Figures~12--13 of arXiv:1903.01805v3]{champseix2021cpg}, build the core $D(\Phi)$ by:
+\begin{itemize}
+  \item replacing each variable $x \in \mathcal{V}$ by $\overline{V}_x \cong W_4$ (rim $a\text{--}b\text{--}c\text{--}d\text{--}a$ plus hub $e$; $5$ vertices, $8$ edges), with positive terminals $(b,c), (d,a)$ and negative terminals $(a,b), (c,d)$~\cite[Fig.~12a]{champseix2021cpg};
+  \item replacing each clause $c \in \mathcal{C}$ by $\overline{C}_c \cong F_3$ (hub $o$ plus three disjoint edges $p_1q_1, p_2q_2, p_3q_3$; $7$ vertices, $9$ edges), with terminals $(p_i, q_i)$;
+  \item replacing each incidence edge $xc \in E_I$ by a connector $L_{x,c}$, namely an induced $7$-vertex path $t_{xc}, t_1, \dots, t_5, t_{cx}$, joining $t_{xc}$ to both vertices of its assigned polarity-matching terminal of $\overline{V}_x$ (Lemma~\ref{lem:port-matching}) and $t_{cx}$ to both vertices of its assigned terminal of $\overline{C}_c$ (Lemma~\ref{lem:clause-ports}; $7$ vertices, $10$ edges); and
+  \item for each $2$-literal clause $c$, adding a false terminator $t_f$ adjacent to both vertices of the unused terminal $(p_3,q_3)$ of $\overline{C}_c$ ($1$ vertex, $2$ edges).
+\end{itemize}
+Let $S(\Phi) \subseteq V(D(\Phi))$ comprise all variable rim vertices ($a,b,c,d$), all clause terminal vertices ($p_i,q_i$), all connector internals ($t_1,\dots,t_5$), and all false terminators ($t_f$). Form $G(\Phi)$ from $D(\Phi)$ by attaching one fresh copy of $F_{52}$ at each $t \in S(\Phi)$ via bridge edge $t r_0^{(t)}$.
+
+\subsection{Self-Contained Core Planarity Proof}\label{sec:core-planarity}
+
+\begin{lemma}[Planar Vertex Substitution with Edge-Ports]\label{lem:subst}
+Let $\mathcal{H}$ be a planar embedding of $H$, and let $v \in V(H)$ have degree $k$ with incident edges in cyclic order $(e_1,\dots,e_k)$. Let $J$ be a planar graph with a planar embedding having $k$ distinct edges $u_1 w_1,\dots,u_k w_k$ on a common face $f_J$ in cyclic order matching $(e_1,\dots,e_k)$. Replacing $v$ by $J$, adding a vertex $z_i$ adjacent to $u_i, w_i$ for each $i$, and attaching $e_i$ to $z_i$ preserves planarity (even when some edges $u_i w_i$ share endpoints).
+\end{lemma}
+\begin{proof}
+Draw each $z_i$ in a sufficiently thin open crescent inside $f_J$ adjacent to $u_i w_i$ and join $z_i$ to $u_i, w_i$ inside that crescent. Distinct crescents meet at most at shared boundary vertices on $\partial f_J$, so $J' = J \cup \{z_1,\dots,z_k\}$ is planar with $z_1,\dots,z_k$ on its outer face in cyclic order $(e_1,\dots,e_k)$. Place $J'$ homeomorphically inside a small open disk $U$ around $v$ in $\mathcal{H}$ and join each $z_i$ to the crossing point $e_i \cap \partial U$ by pairwise disjoint arcs in $U$.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[b]{0.47\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.68,every node/.style={circle,draw,fill=white,inner sep=1.5pt,minimum size=13pt,font=\footnotesize}]
+  % Clockwise rim a--b--c--d--a matching Lemma 4.2
+  \node (a) at (0,3) {$a$};
+  \node (b) at (3,3) {$b$};
+  \node (c) at (3,0) {$c$};
+  \node (d) at (0,0) {$d$};
+  \node[fill=gray!20] (e) at (1.5,1.5) {$e$};
+  \draw[thick] (a)--(b)--(c)--(d)--(a) (e)--(a) (e)--(b) (e)--(c) (e)--(d);
+  \node[draw=none,fill=none,red!75!black] at (1.5,3.55) {$-$ ($\neg x$)};
+  \node[draw=none,fill=none,red!75!black] at (1.5,-0.55) {$-$ ($\neg x$)};
+  \node[draw=none,fill=none,blue!75!black] at (4.05,1.5) {$+$ ($x$)};
+  \node[draw=none,fill=none,blue!75!black] at (-1.05,1.5) {$+$ ($x$)};
+\end{tikzpicture}
+\caption{Variable gadget $\overline{V}_x = W_4$ (\cite[Fig.~12a]{champseix2021cpg}): clockwise rim $(ab,bc,cd,da)$ alternates $(-,+,-,+)$.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.47\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.68,every node/.style={circle,draw,fill=white,inner sep=1.3pt,minimum size=13pt,font=\footnotesize}]
+  \node[fill=gray!20] (o) at (0,0) {$o$};
+  \node (p1) at (-1.8,0.55) {$p_1$};
+  \node (q1) at (-1.15,-1.35) {$q_1$};
+  \node (p2) at (1.15,-1.35) {$p_2$};
+  \node (q2) at (1.8,0.55) {$q_2$};
+  \node (p3) at (0.8,1.85) {$p_3$};
+  \node (q3) at (-0.8,1.85) {$q_3$};
+  \draw[thick] (o)--(p1)--(q1)--(o) (o)--(p2)--(q2)--(o) (o)--(p3)--(q3)--(o);
+  \node[draw=none,fill=none,gray!60!black,font=\scriptsize] at (0,2.45) {port $3$};
+  \node[draw=none,fill=none,gray!60!black,font=\scriptsize] at (-2.35,-0.55) {port $1$};
+  \node[draw=none,fill=none,gray!60!black,font=\scriptsize] at (2.35,-0.55) {port $2$};
+\end{tikzpicture}
+\caption{Clause gadget $\overline{C}_c = F_3$: three outer-face terminals with full $S_3$ symmetry.}
+\end{subfigure}
+\caption{Core gadgets in~\cite[Fig.~12]{champseix2021cpg}. Because $W_4$'s rim alternates $(-,+,-,+)$, every rotation with $p+n \le 3$ ($p,n \le 2$) is hostable, whereas the $4$-occurrence rotation $(+,+,-,-)$ is not.}
+\label{fig:core-gadgets}
+\end{figure}
+
+\begin{lemma}[Variable Port Cyclic-Order Matching]\label{lem:port-matching}
+Let $x \in \mathcal{V}$ have $p$ positive and $n$ negative occurrences with $p+n \le 3$ and $p,n \le 2$ (in particular, $\{p,n\} = \{1,2\}$), in cyclic order around $x$ in $\mathcal{H}$. Then there is a selection of $p$ positive and $n$ negative rim terminals of $W_4$ whose clockwise cyclic order along $(ab,bc,cd,da)$ matches the rotation at $x$ in $\mathcal{H}$.
+\end{lemma}
+\begin{proof}
+Embed $W_4$ with clockwise rim $a\text{--}b\text{--}c\text{--}d\text{--}a$ on the outer face and hub $e$ inside (Figure~\ref{fig:core-gadgets}(a)). Rim edges $(ab,bc,cd,da)$ have alternating polarities $(-,+,-,+)$. For $p+n \le 2$, any cyclic order is unique and two ports of each polarity exist. For $(p,n)=(2,1)$, select $\{ab,bc,da\}$ (clockwise polarities $(-,+,+)$): map the unique negative edge to $ab$ and the two positive edges in clockwise order after it to $bc$ and $da$. For $(p,n)=(1,2)$, select $\{ab,bc,cd\}$ (clockwise polarities $(+,-,-)$ starting at $bc$): map the unique positive edge to $bc$ and the two negative edges in clockwise order after it to $cd$ and $ab$. The automorphism $a \leftrightarrow b, c \leftrightarrow d$ preserves both polarity classes while reversing rim orientation.
+\end{proof}
+
+\begin{remark}[Four-Occurrence Obstruction]\label{rem:obstruction}
+Lemma~\ref{lem:port-matching} genuinely depends on $p+n \le 3$. If a variable had $p=n=2$ with cyclic rotation $(+,+,-,-)$, no planar embedding of $W_4$ with all four terminals on a common face could host it: $W_4$ is $3$-connected, so its unique planar embedding has only the alternating rim $(-,+,-,+)$ (and its reverse $(+,-,+,-)$) carrying all four terminals. Both universal completeness and this obstruction are verified in \texttt{CorePortMatching.lean}.
+\end{remark}
+
+\begin{lemma}[Clause Port Matching]\label{lem:clause-ports}
+$F_3$ is planar with all three terminals $(p_i, q_i)$ on the outer face, and every cyclic order (including reversals) of any $2$ or $3$ incident edges is realizable.
+\end{lemma}
+\begin{proof}
+Arrange the three triangles $op_iq_i$ radially around $o$ (Figure~\ref{fig:core-gadgets}(b)). Permuting the triangles gives the full symmetric group $S_3$ on the three outer-face terminals.
+\end{proof}
+
+\begin{lemma}[Connectors and False Terminators]\label{lem:connectors}
+Routing each connector $L_{x,c}$ along $xc$ in $\mathcal{H}$ and attaching a false terminator $t_f$ to the spare terminal of every $2$-literal clause preserves planarity.
+\end{lemma}
+\begin{proof}
+By Lemmas~\ref{lem:subst}, \ref{lem:port-matching}, and~\ref{lem:clause-ports}, $t_{xc}$ and $t_{cx}$ sit in exterior crescents outside their assigned terminals and join to the edge curve $xc$. Subdividing that curve with $t_1,\dots,t_5$ inside a thin corridor along $xc$ introduces no crossings. Each spare clause terminal $(p_3,q_3)$ has an empty exterior crescent accommodating $t_f p_3 q_3$.
+\end{proof}
+
+\begin{lemma}[Gadget Attachment Preserves Planarity]\label{lem:attach-planar}
+Attaching a copy of $F_{52}$ by a single bridge edge $t r_0^{(t)}$ at every $t \in S(\Phi)$ preserves planarity of $D(\Phi)$.
+\end{lemma}
+\begin{proof}
+For each $t \in S(\Phi)$, choose an incident face $f_t$ in a planar embedding of $D(\Phi)$ and pick sufficiently small pairwise disjoint closed disks $B_t \subset f_t$ near each $t$, joined to $t$ by pairwise disjoint arcs in $f_t$. Embed $F_{52}$ inside $B_t$ with $r_0^{(t)}$ on the outer face (Lemma~\ref{lem:f52-planar}) and connect $r_0^{(t)}$ to $t$ along that arc.
+\end{proof}
+
+\begin{proposition}[Planarity of $D(\Phi)$ and $G(\Phi)$]\label{prop:core-planar}
+For every instance $\Phi$ of Dahlhaus et al.'s Planar Exactly 3-Bounded 3-SAT (whether satisfiable or unsatisfiable), both $D(\Phi)$ and $G(\Phi)$ are planar.
+\end{proposition}
+\begin{proof}
+Combine Lemmas~\ref{lem:subst}, \ref{lem:port-matching}, \ref{lem:clause-ports}, \ref{lem:connectors}, and~\ref{lem:attach-planar}. Satisfiability is never queried.
+\end{proof}
+
+\subsection{Two-Way Bridge to Champseix et al.'s Core Forcing Lemma}\label{sec:bridge}
+
+\begin{lemma}[Free-Endpoint Characterization of $D(\Phi)$]\label{lem:bridge}
+For every instance $\Phi$ of Dahlhaus et al.'s Planar Exactly 3-Bounded 3-SAT, the core $D(\Phi)$ built from the fixed planar embedding $\mathcal{H}$ via Lemmas~\ref{lem:port-matching} and~\ref{lem:clause-ports} satisfies:
+\begin{enumerate}
+  \item if $\Phi$ is satisfiable, then $D(\Phi)$ admits a $B_2$-CPG representation in which every $t \in S(\Phi)$ has a free endpoint; and
+  \item conversely, if $D(\Phi)$ admits \emph{any} CPG representation (with no bend bound) in which every $t \in S(\Phi)$ has a free endpoint, then $\Phi$ is satisfiable.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+Let $G_2(\Phi)$ be the graph of~\cite[Section~4.2]{champseix2021cpg} obtained from $D(\Phi)$ by attaching a copy of $\mathcal{E}_2$ at every $t \in S(\Phi)$.
+
+(1) Suppose $\Phi$ is satisfiable. Given the fixed planar embedding $\mathcal{H}$ of the $4$-planar graph $I(\Phi)$, Tamassia--Tollis~\cite{tamassia1989planar} produces an orthogonal grid drawing with at most $4$ bends per edge preserving the exact cyclic edge rotation of $\mathcal{H}$ at every vertex. For each variable $x$ ($\{p_x,n_x\}=\{1,2\}$), \cite[Figs.~14--15]{champseix2021cpg} realize $\overline{V}_x$ with the three incident connectors exiting in the cyclic order of $\mathcal{H}$; because $W_4$ admits the polarity-preserving automorphisms $a \leftrightarrow c, b \leftrightarrow d$ (swapping the two terminals within each polarity class while preserving rim orientation) and $a \leftrightarrow b, c \leftrightarrow d$ (reversing rim orientation while fixing $ab, cd$ and swapping $bc \leftrightarrow da$), the labelled rim paths match Lemma~\ref{lem:port-matching}'s exact port assignment, and $F_3$'s $S_3$ symmetry matches~\cite[Fig.~16]{champseix2021cpg} to Lemma~\ref{lem:clause-ports}. Thus~\cite[Lemma~8 (arXiv:1903.01805v3 numbering)]{champseix2021cpg} applies to our exact graph $G_2(\Phi)$ and yields a $B_2$-CPG representation $\mathcal{R}_2$ of $G_2(\Phi)$. By~\cite[Lemma~6]{champseix2021cpg}, no path in any CPG representation of $\mathcal{E}_2$ has a free endpoint. Applying the necessity argument of Lemma~\ref{lem:attachment} to every copy of $\mathcal{E}_2$ and deleting all copies of $\mathcal{E}_2$ leaves a $B_2$-CPG representation of $D(\Phi)$ with a free endpoint at every $t \in S(\Phi)$.
+
+(2) Suppose $D(\Phi)$ has a CPG representation $\mathcal{R}_D$ (with arbitrary bend bound $k \ge 0$, or unbounded) with a free endpoint at every $t \in S(\Phi)$. We verify satisfiability of $\Phi$ in two independent ways:
+\begin{itemize}
+  \item \emph{Direct reduction to~\cite[Lemma~8]{champseix2021cpg}:} In the $2$-bend representation of $\mathcal{E}_2$ in~\cite[Fig.~6]{champseix2021cpg}, path $P_4 = (1,5)\to(1,6)\to(4,6)\to(4,4)$ lies on the top boundary $y=6$ of $[0,6]^2$, so $p'=(2,6)$ is an exposed interior point of $P_4$ with empty upward ray. Since $P_4$ has no free endpoint in any CPG representation of $\mathcal{E}_2$ (\cite[Lemma~6]{champseix2021cpg}), Lemma~\ref{lem:attachment} (with bend bound $\max(k,2)$) attaches a copy of $\mathcal{E}_2$ via $P_4$ at every $t \in S(\Phi)$, extending $\mathcal{R}_D$ to a CPG representation of $G_2(\Phi)$. By the reverse direction of~\cite[Lemma~8]{champseix2021cpg} (which holds for arbitrary CPG representations), $\Phi$ is satisfiable.
+  \item \emph{Self-contained verification via~\cite[Lemma~5 and Claims~4--6]{champseix2021cpg}:} The reverse proof of~\cite[Lemma~8]{champseix2021cpg} uses no bend bound and relies only on the fact that each $t \in S(\Phi)$ has one endpoint unavailable for core contacts (free in $\mathcal{R}_D$). In particular, for any $2$-literal clause $c$, its false terminator $t_f \in S(\Phi)$ has only one remaining endpoint and cannot touch both $\mathring{P}_{p_3}$ and $\mathring{P}_{q_3}$, so the $\mathcal{R}$-value-$0$ terminal guaranteed by~\cite[Claim~4]{champseix2021cpg} belongs to a real literal, whose connector's variable end has $\mathcal{R}$-value~$1$ by~\cite[Claim~6]{champseix2021cpg}, yielding a satisfying assignment. \qedhere
+\end{itemize}
+\end{proof}
+
+\subsection{Universal Degree Bound, Encoding, and Polynomial Time}\label{sec:complexity}
+
+\begin{lemma}[Universal Maximum Degree Bound]\label{lem:degree}
+For every instance $\Phi$, $\Delta(G(\Phi)) = 10$. Every core vertex in $G(\Phi)$ has degree at most $6$, and degree $10$ occurs solely on the $|S(\Phi)|$ attachment roots $r_0^{(t)}$.
+\end{lemma}
+\begin{proof}
+Direct enumeration of every vertex family in $G(\Phi)$: variable hub $e$ ($\notin S$): $4$; variable rim vertex $a,b,c,d$ ($\in S$): $3$ edges in $W_4$, at most $2$ connectors (one per incident rim edge), plus $1$ bridge $\le 6$; clause hub $o$ ($\notin S$): $6$; clause terminal $p_i, q_i$ ($\in S$): $2 + 1 + 1 = 4$; connector endpoints $t_{xc}, t_{cx}$ ($\notin S$): $3$; connector internals $t_1,\dots,t_5$ ($\in S$) and false terminators $t_f$ ($\in S$): $2 + 1 = 3$; non-root vertices of $F_{52}$: $3, 7$, or $8$; non-attachment roots $r_1,r_2,r_3$: $9$; attachment roots $r_0^{(t)}$: $9 + 1 = 10$.
+\end{proof}
+
+\paragraph{Encoding and compact renumbering.}
+We work in the logarithmic-cost RAM model (polynomially equivalent to a multi-tape Turing machine). Encode $\Phi$ as $m$ followed by $m$ clauses, each literal given as a binary variable label and a polarity bit, with total input bit length $N = \Theta\bigl(\sum_{i=1}^L (\bitlen(\mathrm{var}_i) + 1)\bigr)$ ($L = 3n$). Output $G(\Phi)$ as vertex count plus binary-indexed edge pairs.
+
+\begin{lemma}[Compact Renumbering]\label{lem:renumber}
+In $O(N \log N)$ bit operations (log-cost RAM), $\Phi$ can be rewritten into an equisatisfiable formula $\Phi'$ with identical clause structure, polarities, and isomorphic incidence graph whose variable labels are $\{1,\dots,n\}$.
+\end{lemma}
+\begin{proof}
+Sort the $L$ variable-label bitstrings (with occurrence pointers) by merge sort under length-first lexicographic order: comparing strings of lengths $\ell_i, \ell_j$ in lockstep takes $O(\min(\ell_i,\ell_j)+1)$ bit operations, and the shorter (or first-mismatched) element is immediately output from its run. Charging each comparison to the output element across the $\lceil \log_2 L \rceil$ merge levels yields total cost $\sum_{i=1}^L O((\ell_i+1)\log L) = O(N \log N)$ (alternatively, a binary trie takes $O(N)$ time). Deduplicating assigns ranks in $\{1,\dots,n\}$ and rewrites all literals in $O(N)$ bit operations.
+\end{proof}
+
+\paragraph{Size and time bounds.}
+Let $m_2$ be the number of $2$-literal clauses. Since $L = 3n$ and $2m \le 2m_2 + 3m_3 = 3n$, we have $m \le 3n/2$ and $m_2 \le m$. Exact counts are:
+\begin{align*}
+|S(\Phi)| &= 4n + 6m + 5L + m_2 = 19n + 6m + m_2,\\
+|V(D)| &= 5n + 7m + 7L + m_2 = 26n + 7m + m_2,\\
+|E(D)| &= 8n + 9m + 10L + 2m_2 = 38n + 9m + 2m_2,\\
+|V(G)| &= |V(D)| + 52|S| = 1014n + 319m + 53m_2 = O(n),\\
+|E(G)| &= |E(D)| + 137|S| = 2641n + 831m + 139m_2 = O(n).
+\end{align*}
+Each vertex index uses $O(\log n)$ bits, giving output size $O(n \log n) = O(N \log N)$. The reduction runs in $O(N \log N)$ bit operations on a log-cost RAM: Lemma~\ref{lem:renumber} takes $O(N \log N)$; Hopcroft--Tarjan~\cite{hopcroft1974efficient} embeds $I(\Phi')$ in $O(n \log n)$ bit operations; constant-size port lookup (Lemmas~\ref{lem:port-matching}, \ref{lem:clause-ports}) and emitting the $O(n)$ edges of $D(\Phi')$ plus $|S| = O(n)$ copies of the $136$-edge literal $F_{52}$ and bridges take $O(n \log n)$ bit operations.
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+$\NP$ membership is Proposition~\ref{prop:np}. For $\NP$-hardness, given an input string encoding $\Phi$, apply Lemma~\ref{lem:renumber}, verify Dahlhaus et al.'s source constraints (clause widths in $\{2,3\}$ on distinct variables, $\{p_x, n_x\} = \{1,2\}$ for every variable, and planarity of $I(\Phi')$ via Hopcroft--Tarjan~\cite{hopcroft1974efficient}), and construct $G(\Phi)$ in $O(N \log N)$ time. (If an arbitrary input string fails well-formedness or any source constraint, emit in $O(1)$ time a fixed $104$-vertex planar non-$B_2$-CPG graph with $\Delta = 10$, namely two copies of $F_{52}$ joined by a single bridge edge $r_0^{(1)} r_0^{(2)}$: by Lemma~\ref{lem:f52-forcing}, neither root has a free endpoint, so any contact point in $P_{r_0^{(1)}} \cap P_{r_0^{(2)}}$ either violates interior disjointness or lies on a non-root vertex of one copy, creating a forbidden cross-copy edge.) For every valid source instance $\Phi$~\cite{dahlhaus1994complexity}, $G(\Phi)$ is planar by Proposition~\ref{prop:core-planar} and satisfies $\Delta(G(\Phi)) = 10$ by Lemma~\ref{lem:degree}. By Lemma~\ref{lem:attachment} (with $k=2$, $J=F_{52}$, $\rho=634$, $M=1269$, backed by Lemmas~\ref{lem:f52-forcing} and~\ref{lem:cert}), $G(\Phi)$ is $B_2$-CPG iff $D(\Phi)$ admits a $B_2$-CPG representation with a free endpoint at every $t \in S(\Phi)$. By Lemma~\ref{lem:bridge}, this holds iff $\Phi$ is satisfiable.
+\end{proof}
+
+\paragraph{Summary of external ingredients.}
+The proof relies on five published results: Dahlhaus et al.~\cite{dahlhaus1994complexity}, Hopcroft--Tarjan~\cite{hopcroft1974efficient}, Tamassia--Tollis~\cite{tamassia1989planar}, Champseix et al.~\cite[Lemmas~6 and~8]{champseix2021cpg}, and Sun et al.~\cite[Lemma~2.1]{sun2026planar}.
+
+%======================================================================
+\section{Machine-Checked Formalization in Lean~4}\label{sec:lean}
+%======================================================================
+
+To provide independent mechanical assurance for the combinatorial, geometric, and planarity arguments above, we formalized the gadget forcing, exact $B_2$ coordinate certificate, exposed-point geometry, planarity and bridge-splicing planarity, general lattice-model scaling and separation bounds, variable port-matching completeness/obstruction, and a unified full CNF reduction theorem in Lean~\texttt{4.33.0} (pinned Mathlib commit \texttt{db584cd6}, \texttt{-DautoImplicit=false}). All runs build from fresh empty directories via an automated verification script and audit \texttt{\#print axioms} strictly against $\{\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}\}$ with zero \texttt{sorry}, \texttt{admit}, or \texttt{native\_decide}.
+
+\paragraph{Representative verified theorem statements.}
+Key top-level formalizations include the lattice-model scaling invariance (\texttt{ScaledWindowGeneral.lean}, Lemma~\ref{lem:scaling}) and universal variable port-matching completeness with the four-occurrence obstruction (\texttt{CorePortMatching.lean}, Lemma~\ref{lem:port-matching} and Remark~\ref{rem:obstruction}):
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+theorem drawingCheck_scale {M : Int} (hM : 0 < M) (ps : List Path)
+    (es : List (Nat (*@$\times$@*) Nat)) :
+    drawingCheck (ps.map (scalePath M)) es = drawingCheck ps es
+
+theorem all_bounded_patterns_matchable (pat : List Polarity)
+    (hlen : pat.length (*@$\le$@*) 3) (hpos : posCount pat (*@$\le$@*) 2) (hneg : negCount pat (*@$\le$@*) 2) :
+    matchable pat = true
+
+theorem four_occurrence_unmatchable_both_orientations :
+    matchableAnyOrient [true, true, false, false] = false := by decide
+\end{lstlisting}
+\end{minipage}
+
+\paragraph{Formalization boundaries.}
+Across fresh empty-directory builds covering $318$ unique Lean modules---including the unified $316$-module single-closure build of \texttt{SourceFullTheorem} (detailed module-by-module mapping in Appendix~\ref{app:lean}, Table~\ref{tab:lean})---every target passed with zero \texttt{sorry}s and zero unapproved axioms. In particular, \texttt{CPGSourceCNF.exact\_full\_B2\_planar\_reduction} machine-checks full target-graph planarity (core plus all attached $F_{52}$ gadgets for every \texttt{f : CNF}, both YES and NO instances), simplicity, $\Delta \le 10$, exact two-way $B_2$-CPG equivalence, and exact equivalence with a bounded $[0,4N]^2$ coordinate certificate accepted by the computable \texttt{drawingCheck} verifier. Polynomial-time bit complexity (Lemma~\ref{lem:renumber}), machine-level running time of the $\NP$ verifier (Proposition~\ref{prop:np}), topological substitution beyond Lemma~\ref{lem:port-matching} for~\cite{champseix2021cpg}'s core (Proposition~\ref{prop:core-planar}), and the five external published theorems remain in the natural-language mathematical proof.
+
+%======================================================================
+\section{Concluding Remarks}\label{sec:conclusion}
+%======================================================================
+
+\begin{corollary}\label{cor:higher-k}
+For every fixed $k \ge 2$ (as well as unbounded $k$), recognizing planar $B_k$-CPG graphs is $\NP$-complete even when restricted to graphs of maximum degree at most $10$.
+\end{corollary}
+\begin{proof}
+Membership in $\NP$ for fixed $k \ge 2$ follows by coordinate rank compression~\cite[Lemma~2.1]{sun2026planar}; for unbounded $k$, a planar CPG representation is certified by a polynomial-size orthogonal contact drawing as in~\cite{champseix2021cpg}. For hardness, use the same planar, maximum-degree-$10$ reduction graph $G(\Phi)$. If $\Phi$ is satisfiable, $G(\Phi)$ admits a $B_2$-CPG representation (Theorem~\ref{thm:main}), which is automatically $B_k$-CPG for every $k \ge 2$ and CPG for unbounded $k$. Conversely, if $G(\Phi)$ admits any $B_k$-CPG (or unbounded CPG) representation, then because $F_{52}$ is bend-independent (Lemma~\ref{lem:f52-forcing}), Lemma~\ref{lem:attachment} yields a CPG representation of $D(\Phi)$ in which every $t \in S(\Phi)$ has a free endpoint, and Lemma~\ref{lem:bridge}(2) implies that $\Phi$ is satisfiable.
+\end{proof}
+
+Theorem~\ref{thm:main} and Corollary~\ref{cor:higher-k} complete the complexity classification of recognizing planar $B_k$-CPG graphs across all $k \ge 0$, with planar maximum-degree bounds $\Delta \le 8$ at $k=0$~\cite{sun2026planar}, $\Delta \le 11$ at $k=1$~\cite{sun2026planar}, and $\Delta \le 10$ for all $k \ge 2$. Determining the smallest maximum-degree threshold $\Delta$ for which planar $B_k$-CPG recognition remains $\NP$-complete for each $k \ge 0$, as well as characterizing tractable subclasses such as bounded-treewidth or outerplanar graphs, remain interesting open directions.
+
+\clearpage
+\begin{thebibliography}{14}
+\bibitem{aerts2015vertex} N.~Aerts and S.~Felsner, Vertex contact representations of paths on a grid, \emph{J. Graph Algorithms Appl.} 19(3) (2015), 817--849.
+\bibitem{asinowski2012vertex} A.~Asinowski, E.~Cohen, M.~C. Golumbic, V.~Limouzy, M.~Lipshteyn, and M.~Stern, Vertex intersection graphs of paths on a grid, \emph{J. Graph Algorithms Appl.} 16(2) (2012), 129--150.
+\bibitem{bonomo2022some} F.~Bonomo-Braberman, M.~P. Mazzoleni, M.~L. Rean, and B.~Ries, On some special classes of contact $B_0$-VPG graphs, \emph{Discrete Appl. Math.} 308 (2022), 111--129.
+\bibitem{champseix2021cpg} N.~Champseix, E.~Galby, A.~Munaro, and B.~Ries, CPG graphs: Some structural and hardness results, \emph{Discrete Appl. Math.} 290 (2021), 17--35; arXiv:1903.01805v3.
+\bibitem{chaplick2012bend} S.~Chaplick, V.~Jel{\'\i}nek, J.~Kratochv{\'\i}l, and T.~Vysko{\v{c}}il, Bend-bounded path intersection graphs: sausages, noodles, and waffles on a grill, in: \emph{WG 2012}, LNCS 7551, pp.~274--285.
+\bibitem{dahlhaus1994complexity} E.~Dahlhaus, D.~S. Johnson, C.~H. Papadimitriou, P.~D. Seymour, and M.~Yannakakis, The complexity of multiterminal cuts, \emph{SIAM J. Comput.} 23(4) (1994), 864--894.
+\bibitem{deniz2018contact} Z.~Deniz, E.~Galby, A.~Munaro, and B.~Ries, On contact graphs of paths on a grid, in: \emph{Graph Drawing 2018}, LNCS 11282, pp.~317--330; arXiv:1803.03468v4.
+\bibitem{didimo2014complexity} W.~Didimo, G.~Liotta, and M.~Patrignani, On the complexity of HV-rectilinear planarity testing, in: \emph{Graph Drawing 2014}, LNCS 8871, pp.~343--354.
+\bibitem{fraysseix1991} H.~de Fraysseix, P.~Ossona de Mendez, and J.~Pach, Representation of planar graphs by segments, \emph{Intuitive Geometry} 63 (1991), 109--117.
+\bibitem{golumbic2009edge} M.~C. Golumbic, M.~Lipshteyn, and M.~Stern, Edge intersection graphs of single bend paths on a grid, \emph{Networks} 54(3) (2009), 130--138.
+\bibitem{goncalves2018planar} D.~Gon{\c{c}}alves, L.~Isenmann, and C.~Pennarun, Planar graphs as L-intersection or L-contact graphs, in: \emph{SODA 2018}, pp.~172--184.
+\bibitem{hopcroft1974efficient} J.~Hopcroft and R.~Tarjan, Efficient planarity testing, \emph{J. ACM} 21(4) (1974), 549--568.
+\bibitem{sun2026planar} B.~Sun, S.-J. Xu, and Y.~Yang, Resolving Two Open Problems of Planar $B_k$-CPG Recognition: $k=0,1$, arXiv:2610.05838v1 (5 Oct 2026).
+\bibitem{tamassia1989planar} R.~Tamassia and I.~G. Tollis, Planar grid embedding in linear time, \emph{IEEE Trans. Circuits Syst.} 36(9) (1989), 1230--1234.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Exact $B_2$-CPG Coordinate Certificate for $H_{13}$ and $F_{52}$}\label{app:coords}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}clcl@{}}
+\toprule
+Vertex & Grid-Point Sequence & Vertex & Grid-Point Sequence \\
+\midrule
+$0$ (root) & $(0,48),(3,48),(3,4),(4,4)$ & $7$ & $(5,5),(4,5),(4,4)$ \\
+$1$ & $(50,4),(50,50),(3,50),(3,48)$ & $8$ & $(1,48),(1,2),(2,2)$ \\
+$2$ & $(3,48),(5,48),(5,4),(49,4)$ & $9$ & $(3,49),(49,49),(49,4)$ \\
+$3$ & $(50,4),(50,0),(2,0),(2,48)$ & $10$ & $(51,7),(51,4),(50,4)$ \\
+$4$ & $(50,4),(49,4),(49,2),(4,2)$ & $11$ & $(49,3),(5,3),(5,4)$ \\
+$5$ & $(5,4),(4,4),(4,2),(2,2)$ & $12$ & $(50,1),(4,1),(4,2)$ \\
+$6$ & $(4,50),(4,51),(2,51),(2,48)$ & & \\
+\bottomrule
+\end{tabular}
+\caption{The $13$ grid paths of $H_{13}$ ($0\text{--}6$ have $2$ bends; $7\text{--}12$ have $1$ bend).}
+\label{tab:h13-coords}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}cccc@{}}
+\toprule
+Copy $r$ & Translation $t_r$ & Root Endpoint $q_r$ & Resulting Root Path $P_{r_r}$ \\
+\midrule
+$0$ & $(265, 0)$ & $(-212, 0)$ & $(-212,0)\to(268,0)\to(268,-44)\to(269,-44)$ \\
+$1$ & $(-212, 265)$ & $(-212, -212)$ & $(-212,-212)\to(-212,268)\to(-168,268)\to(-168,269)$ \\
+$2$ & $(-477, -212)$ & $(0, -212)$ & $(0,-212)\to(-480,-212)\to(-480,-168)\to(-481,-168)$ \\
+$3$ & $(0, -477)$ & $(0, 0)$ & $(0,0)\to(0,-480)\to(-44,-480)\to(-44,-481)$ \\
+\bottomrule
+\end{tabular}
+\caption{Copy placement rule $z \mapsto R^r(x,y-48) + t_r$ with $R(x,y)=(-y,x)$ and collinear root extension to $q_r$. Exposed interior point $p=(106,0)$ on $P_{r_0}$; per-axis reach left $634$, right $210$, down $528$, up $316$; $\rho=634$, $M=1269$.}
+\label{tab:f52-copies}
+\end{table}
+
+\clearpage
+\section{Lean~4.33.0 Module Verification Summary}\label{app:lean}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{2.3cm}
+  >{\raggedright\arraybackslash}p{3.6cm}
+  >{\raggedright\arraybackslash}p{6.0cm}
+  >{\raggedright\arraybackslash}p{2.5cm}@{}}
+\toprule
+Paper Result & Lean Module(s) & Key Verified Declarations & Audited Axioms \\
+\midrule
+Lemma~\ref{lem:separation} (1--4) & \texttt{ScaledWindowGeneral} & \texttt{scaled\_separation}, \texttt{head\_not\_on\_other\_segment}, \texttt{other\_segments\_separated}, \texttt{other\_path\_separated}, \texttt{distinct\_free\_endpoints\_separated} & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:scaling} (lattice) & \texttt{ScaledWindowGeneral} & \texttt{axial\_scale}, \texttt{intersection\_scale}, \texttt{contact\_scale}, \texttt{pairSafe\_scale}, \texttt{pathCheck\_scale}, \texttt{drawingCheck\_scale}, \texttt{freeFirst\_scale} & \texttt{propext}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:attachment} (nec.) & \texttt{GadgetAttachment} & \texttt{attachment\_consumes\_core\_endpoint}, \texttt{attachment\_leaves\_free\_core\_endpoint} & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:capacity} & \texttt{ContactCapacity}, \texttt{EndpointBookkeeping}, \texttt{AssignedContactBudget} & \texttt{endpoint\_neighbor\_capacity}, \texttt{low\_degree\_capacity}, \texttt{global\_charge\_identity} & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Lemmas~\ref{lem:h13}, \ref{lem:f52-forcing} & \texttt{GadgetRootForcing} & \texttt{private\_occupied}, \texttt{all\_root\_endpoints\_occupied} & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:cert} ($\rho=634$) & \texttt{CoordinateCertificate}, \texttt{DrawingSoundness}, \texttt{ExposedGeometry}, \texttt{ScaledWindowGeneral} & \texttt{gadget\_coordinate\_check}, \texttt{gadget\_has\_B2\_representation}, \texttt{gadget\_exposed\_geometry}, \texttt{gadget\_radius}, \texttt{rho\_bounds} & $\subseteq$ \{\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}\} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:f52-planar} & \texttt{GadgetPlanarity\allowbreak Certificate} & \texttt{certificate}, \texttt{planar} (\texttt{PlanarGraph gadgetEdges}) & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:port-matching} \& Rem.~\ref{rem:obstruction} & \texttt{CorePortMatching} & \texttt{occurring\_complete}, \texttt{all\_bounded\_\allowbreak patterns\_matchable}, \texttt{matchable\_rev\_eq\_fwd}, \texttt{four\_occurrence\_unmatchable\_\allowbreak both\_orientations} & $\subseteq$ \{\texttt{propext}, \texttt{Quot.sound}\} \\
+\addlinespace[2pt]
+Lemma~\ref{lem:attach-planar} & \texttt{GadgetBridgePlanarity} & \texttt{planar} ($+52$ nodes, $+137$ edges) & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\addlinespace[2pt]
+Full CNF route ($316$-module closure) & \texttt{SourceFullTheorem} (composing \texttt{SourceOriginal\allowbreak CorePlanarity}, \texttt{SATFullPlanarity}, \texttt{SourceGraphEquivalence}, \texttt{DrawingCompleteness}) & \texttt{CPGSourceCNF.actual\_full\_planar}, \texttt{CPGSourceCNF.sat\_iff\_bounded\_\allowbreak certificate}, \texttt{CPGSourceCNF.\allowbreak exact\_full\_B2\_planar\_reduction} ($\Delta \le 10$, simple, planar for all \texttt{f : CNF}, two-way $B_2$-CPG \& $[0,4N]^2$ certificate equivalence) & \texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound} \\
+\bottomrule
+\end{tabular}
+\caption{Summary of fresh Lean~4.33.0 verification across $318$ unique modules (including the unified $316$-module \texttt{SourceFullTheorem} closure; $0$ \texttt{sorry}, $0$ unapproved axioms).}
+\label{tab:lean}
+\end{table}
+
+\end{document}
